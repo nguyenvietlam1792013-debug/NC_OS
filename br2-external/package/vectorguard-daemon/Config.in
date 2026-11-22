@@ -1,0 +1,8 @@
+config BR2_PACKAGE_VECTORGUARD_DAEMON
+	bool "vectorguard-daemon"
+	depends on BR2_INSTALL_LIBSTDCPP
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	select BR2_PACKAGE_OPENSSL
+	help
+	  NC OS Core Security Daemon running exclusively on isolated CPU Core 3.
+	  Monitors filesystem events with fanotify and provides IPC via UDS.

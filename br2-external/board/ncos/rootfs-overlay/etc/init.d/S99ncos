@@ -1,0 +1,69 @@
+#!/bin/sh
+#
+# S99ncos - NC OS Startup Service: Core Security Daemon and Phone UI
+#
+
+DAEMON_BIN="/usr/bin/nc-vectorguard"
+UI_BIN="/usr/bin/nc-phone-ui"
+PIDFILE="/var/run/vectorguard.pid"
+
+start() {
+    echo "Starting NC OS Security Subsystem..."
+
+    # Ensure /tmp and socket directory exist
+    mkdir -p /tmp /var/run
+    chmod 1777 /tmp
+
+    # Launch VectorGuard Daemon pinned exclusively to CPU Core 3
+    if [ -x "$DAEMON_BIN" ]; then
+        echo "Launching VectorGuard Daemon on CPU Core 3 (isolcpus)..."
+        taskset -c 3 $DAEMON_BIN --daemon --socket /tmp/vectorguard.sock > /var/log/vectorguard.log 2>&1 &
+        echo $! > $PIDFILE
+    else
+        echo "VectorGuard binary not found at $DAEMON_BIN"
+    fi
+
+    # Wait briefly for socket readiness
+    sleep 1
+
+    # Launch X11 Server and NC Phone UI
+    if [ -x "$UI_BIN" ]; then
+        echo "Launching NC Phone UI (X11)..."
+        if command -v xinit >/dev/null 2>&1; then
+            xinit /usr/bin/matchbox-session -- :0 -nocursor > /var/log/ncos_ui.log 2>&1 &
+        elif [ -n "$DISPLAY" ]; then
+            python3 $UI_BIN > /var/log/ncos_ui.log 2>&1 &
+        fi
+    fi
+}
+
+stop() {
+    echo "Stopping NC OS Services..."
+    if [ -f "$PIDFILE" ]; then
+        kill $(cat "$PIDFILE") 2>/dev/null
+        rm -f "$PIDFILE"
+    fi
+    killall nc-vectorguard 2>/dev/null
+    killall python3 2>/dev/null
+    rm -f /tmp/vectorguard.sock
+}
+
+case "$1" in
+    start)
+        start
+        ;;
+    stop)
+        stop
+        ;;
+    restart)
+        stop
+        sleep 1
+        start
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart}"
+        exit 1
+        ;;
+esac
+
+exit 0
