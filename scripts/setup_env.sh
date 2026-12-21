@@ -12,7 +12,7 @@ WORK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILDROOT_VERSION="2024.02.1"
 
 # Required host dependencies
-DEPS=(build-essential gcc g++ binutils patch bzip2 perl tar cpio unzip rsync file bc findutils libncurses-dev libssl-dev cmake python3)
+DEPS=(build-essential gcc g++ binutils patch bzip2 perl tar cpio unzip rsync file bc findutils libncurses-dev libssl-dev cmake python3 qemu-system-x86)
 
 echo "[*] Workspace directory: $WORK_DIR"
 

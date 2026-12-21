@@ -1,21 +1,24 @@
 #include "vg_daemon.hpp"
 #include "vg_fanotify.hpp"
-#include <iostream>
-#include <csignal>
+#include <atomic>
 #include <chrono>
+#include <csignal>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <thread>
 
 #if defined(__linux__)
 #include <sched.h>
 #include <unistd.h>
 #endif
 
-static std::unique_ptr<vg::VectorGuardDaemon> g_daemon;
+static std::atomic<bool> g_running{true};
+static volatile std::sig_atomic_t g_last_signal = 0;
 
 void signal_handler(int sig) {
-    std::cout << "\n[VectorGuard] Signal " << sig << " received. Initiating graceful shutdown..." << std::endl;
-    if (g_daemon) {
-        g_daemon->stop();
-    }
+    g_last_signal = sig;
+    g_running.store(false, std::memory_order_relaxed);
 }
 
 int main(int argc, char* argv[]) {
@@ -41,14 +44,19 @@ int main(int argc, char* argv[]) {
     std::signal(SIGTERM, signal_handler);
 
     std::string sock_path = "/tmp/vectorguard.sock";
+    bool daemon_mode = false;
     for (int i = 1; i < argc; ++i) {
-        if (std::string(argv[i]) == "--socket" && i + 1 < argc) {
+        std::string arg = argv[i];
+        if (arg == "--socket" && i + 1 < argc) {
             sock_path = argv[++i];
+        } else if (arg == "--daemon") {
+            daemon_mode = true;
         }
     }
+    (void)daemon_mode;
 
-    g_daemon = std::make_unique<vg::VectorGuardDaemon>(sock_path);
-    if (!g_daemon->initialize()) {
+    auto daemon = std::make_unique<vg::VectorGuardDaemon>(sock_path);
+    if (!daemon->initialize()) {
         std::cerr << "[VectorGuard] Fatal: Initialization failed." << std::endl;
         return 1;
     }
@@ -57,12 +65,17 @@ int main(int argc, char* argv[]) {
     fanotify.init();
     fanotify.start_monitoring();
 
-    g_daemon->run();
+    daemon->run();
     std::cout << "[VectorGuard] Security Engine is ACTIVE and guarding NC OS." << std::endl;
 
-    while (true) {
-        std::this_thread::sleep_for(std::chrono::seconds(1));
+    while (g_running.load(std::memory_order_relaxed)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
     }
+
+    std::cout << "\n[VectorGuard] Signal " << g_last_signal
+              << " received. Initiating graceful shutdown..." << std::endl;
+    fanotify.stop();
+    daemon->stop();
 
     return 0;
 }

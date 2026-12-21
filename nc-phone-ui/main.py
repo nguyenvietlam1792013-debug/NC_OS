@@ -17,30 +17,66 @@ from ui.mode_switcher import ModeSwitcher
 from ui.chat_view import ChatView
 from ui.lockdown_overlay import LockdownOverlay
 
+FULLSCREEN_BACKDROP = "#05070B"
+
+
 class NCPhoneApp:
-    def __init__(self, root):
+    def __init__(self, root, fullscreen: bool = False):
         self.root = root
+        self.fullscreen = fullscreen
         self.root.title("NC OS Phone UI")
-        self.root.geometry(f"{WINDOW_WIDTH}x{WINDOW_HEIGHT}")
-        self.root.minsize(360, 640)
-        self.root.configure(bg=COLOR_BG)
+
+        if self.fullscreen:
+            self.root.configure(bg=FULLSCREEN_BACKDROP)
+            self.root.minsize(320, 480)
+            self.root.update_idletasks()
+            sw = self.root.winfo_screenwidth()
+            sh = self.root.winfo_screenheight()
+            if sw <= 1 or sh <= 1:
+                sw, sh = 1024, 768
+            self.root.geometry(f"{sw}x{sh}+0+0")
+            try:
+                self.root.attributes("-fullscreen", True)
+            except tk.TclError:
+                pass
+
+            frame_h = min(WINDOW_HEIGHT, sh)
+            frame_w = max(360, min(WINDOW_WIDTH, int(frame_h * WINDOW_WIDTH / WINDOW_HEIGHT)))
+            if sw < frame_w:
+                frame_w = sw
+
+            self.container = tk.Frame(
+                self.root,
+                bg=COLOR_BG,
+                width=frame_w,
+                height=frame_h,
+                highlightthickness=1,
+                highlightbackground="#1E293B",
+            )
+            self.container.pack_propagate(False)
+            self.container.place(relx=0.5, rely=0.5, anchor="center", width=frame_w, height=frame_h)
+        else:
+            self.root.geometry(f"{WINDOW_WIDTH}x{WINDOW_HEIGHT}")
+            self.root.minsize(360, 640)
+            self.root.configure(bg=COLOR_BG)
+            self.container = self.root
 
         self.current_state = SecurityState.NORMAL
 
         # 1. Status Bar
-        self.status_bar = StatusBar(self.root)
+        self.status_bar = StatusBar(self.container)
         self.status_bar.pack(fill=tk.X, side=tk.TOP)
 
         # 2. Mode Switcher (Online / Offline AI)
-        self.mode_switcher = ModeSwitcher(self.root, on_mode_change=self._on_mode_change)
+        self.mode_switcher = ModeSwitcher(self.container, on_mode_change=self._on_mode_change)
         self.mode_switcher.pack(fill=tk.X, side=tk.TOP)
 
         # 3. Main Chat View
-        self.chat_view = ChatView(self.root, on_send_message=self._on_send_message)
+        self.chat_view = ChatView(self.container, on_send_message=self._on_send_message)
         self.chat_view.pack(fill=tk.BOTH, expand=True, side=tk.TOP)
 
         # 4. Lockdown Overlay (Initially hidden)
-        self.lockdown_overlay = LockdownOverlay(self.root, on_submit_pin=self._on_submit_pin)
+        self.lockdown_overlay = LockdownOverlay(self.container, on_submit_pin=self._on_submit_pin)
 
         # 5. Connect VectorGuard UDS Client
         self.vg_client = VectorGuardClient(uds_path=DEFAULT_UDS_PATH, tcp_port=DEFAULT_TCP_PORT)
@@ -99,11 +135,14 @@ class NCPhoneApp:
         self.vg_client.stop()
         self.root.destroy()
 
+
 def main():
+    fullscreen = ("--fullscreen" in sys.argv[1:]) or (os.environ.get("NCOS_FULLSCREEN") == "1")
     root = tk.Tk()
-    app = NCPhoneApp(root)
+    app = NCPhoneApp(root, fullscreen=fullscreen)
     root.protocol("WM_DELETE_WINDOW", app.on_close)
     root.mainloop()
+
 
 if __name__ == "__main__":
     main()

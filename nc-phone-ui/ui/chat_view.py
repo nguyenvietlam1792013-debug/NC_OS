@@ -24,16 +24,19 @@ class ChatView(tk.Frame):
 
         self.lbl_warn = tk.Label(
             self.warn_banner,
-            text="⚠️ VECTORGUARD ALERT: SUSPICIOUS PROMPT DETECTED ON CORE 3",
+            text="⚠ VECTORGUARD ALERT: SUSPICIOUS PROMPT DETECTED ON CORE 3",
             font=("Segoe UI", 8, "bold"),
             fg=COLOR_WARN,
             bg="#3A2402"
         )
         self.lbl_warn.pack(pady=8)
 
-        # Chat History Container (Scrollable Canvas)
-        self.canvas = tk.Canvas(self, bg=COLOR_BG, highlightthickness=0)
-        self.scrollbar = tk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        # Chat History Container (Scrollable Canvas + Scrollbar aligned together)
+        self.chat_container = tk.Frame(self, bg=COLOR_BG)
+        self.chat_container.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=12, pady=8)
+
+        self.canvas = tk.Canvas(self.chat_container, bg=COLOR_BG, highlightthickness=0)
+        self.scrollbar = tk.Scrollbar(self.chat_container, orient="vertical", command=self.canvas.yview)
         self.scrollable_frame = tk.Frame(self.canvas, bg=COLOR_BG)
 
         self.scrollable_frame.bind(
@@ -44,8 +47,8 @@ class ChatView(tk.Frame):
         self.canvas.configure(xscrollcommand=None, yscrollcommand=self.scrollbar.set)
         self.canvas.bind('<Configure>', lambda e: self.canvas.itemconfig(self.canvas_window, width=e.width))
 
-        self.canvas.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=12, pady=8)
         self.scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self.canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
         # Input Area (Bar at Bottom)
         self.input_card = tk.Frame(self, bg=COLOR_CARD, highlightthickness=1, highlightbackground=COLOR_BORDER, height=56)
@@ -55,8 +58,8 @@ class ChatView(tk.Frame):
         # Mic Button
         self.btn_mic = tk.Button(
             self.input_card,
-            text="🎙",
-            font=("Segoe UI", 12),
+            text="MIC",
+            font=("DejaVu Sans", 8, "bold"),
             bg=COLOR_CARD,
             fg=COLOR_TEXT_SECONDARY,
             activebackground="#1E293B",
@@ -103,7 +106,7 @@ class ChatView(tk.Frame):
     def set_yellow_alert(self, active: bool, reason: str = ""):
         if active:
             if reason:
-                self.lbl_warn.config(text=f"⚠️ VG PROBE ALERT: {reason}")
+                self.lbl_warn.config(text=f"⚠ VG PROBE ALERT: {reason}")
             self.warn_banner.pack(fill=tk.X, padx=12, pady=(6, 0))
         else:
             self.warn_banner.pack_forget()
@@ -125,7 +128,7 @@ class ChatView(tk.Frame):
             font=("Segoe UI", 9),
             fg=COLOR_TEXT_PRIMARY,
             bg=bubble_bg,
-            wraplength=340,
+            wraplength=280,
             justify=tk.LEFT
         )
         lbl.pack()
@@ -145,17 +148,32 @@ class ChatView(tk.Frame):
             font=("Segoe UI", 9),
             fg=COLOR_TEXT_PRIMARY,
             bg=COLOR_AI_BUBBLE,
-            wraplength=340,
+            wraplength=280,
             justify=tk.LEFT
         )
         lbl.pack()
 
-        def _stream():
-            for i in range(1, len(text) + 1):
-                lbl.config(text=text[:i])
+        def _apply_chunk(chunk: str):
+            try:
+                if not self.winfo_exists() or not lbl.winfo_exists():
+                    return
+                lbl.config(text=chunk)
                 self.canvas.update_idletasks()
                 self.canvas.yview_moveto(1.0)
+            except tk.TclError:
+                pass
+
+        def _stream():
+            for i in range(1, len(text) + 1):
+                try:
+                    if not self.winfo_exists():
+                        break
+                    chunk = text[:i]
+                    self.after(0, lambda c=chunk: _apply_chunk(c))
+                except tk.TclError:
+                    break
                 time.sleep(0.015)
+
         threading.Thread(target=_stream, daemon=True).start()
 
     def _send(self):

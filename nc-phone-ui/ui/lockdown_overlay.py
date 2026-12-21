@@ -18,8 +18,9 @@ class LockdownOverlay(tk.Frame):
         # Title & Warning Icon
         self.lbl_icon = tk.Label(
             self,
-            text="🛡️⛔",
+            text="⚠",
             font=("Segoe UI", 32),
+            fg=COLOR_LOCKDOWN,
             bg="#2A0A0A"
         )
         self.lbl_icon.pack(pady=(40, 10))

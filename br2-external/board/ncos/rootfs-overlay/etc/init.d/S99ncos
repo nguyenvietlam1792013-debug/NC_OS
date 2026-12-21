@@ -5,46 +5,138 @@
 
 DAEMON_BIN="/usr/bin/nc-vectorguard"
 UI_BIN="/usr/bin/nc-phone-ui"
+XINITRC="/etc/ncos/xinitrc"
 PIDFILE="/var/run/vectorguard.pid"
+XINIT_PIDFILE="/var/run/ncos_xinit.pid"
+
+wait_for_xorg_exit() {
+    if command -v usleep >/dev/null 2>&1; then
+        i=0
+        while [ "$i" -lt 30 ]; do
+            if ! pidof Xorg >/dev/null 2>&1; then
+                return 0
+            fi
+            usleep 100000
+            i=$((i + 1))
+        done
+    else
+        i=0
+        while [ "$i" -lt 3 ]; do
+            if ! pidof Xorg >/dev/null 2>&1; then
+                return 0
+            fi
+            sleep 1
+            i=$((i + 1))
+        done
+    fi
+    return 1
+}
+
+wait_for_vg_socket() {
+    if command -v usleep >/dev/null 2>&1; then
+        i=0
+        while [ "$i" -lt 50 ]; do
+            if [ -S /tmp/vectorguard.sock ]; then
+                return 0
+            fi
+            usleep 100000
+            i=$((i + 1))
+        done
+    else
+        i=0
+        while [ "$i" -lt 5 ]; do
+            if [ -S /tmp/vectorguard.sock ]; then
+                return 0
+            fi
+            sleep 1
+            i=$((i + 1))
+        done
+    fi
+    return 1
+}
 
 start() {
     echo "Starting NC OS Security Subsystem..."
 
-    # Ensure /tmp and socket directory exist
-    mkdir -p /tmp /var/run
+    # Ensure runtime directories exist
+    mkdir -p /tmp /var/run /var/log
     chmod 1777 /tmp
 
-    # Launch VectorGuard Daemon pinned exclusively to CPU Core 3
+    # Prevent conflict with Buildroot's default S40xorg on display :0
+    if [ -x /etc/init.d/S40xorg ]; then
+        /etc/init.d/S40xorg stop >/dev/null 2>&1 || true
+    fi
+
+    if pidof Xorg >/dev/null 2>&1; then
+        killall Xorg 2>/dev/null || true
+        if ! wait_for_xorg_exit; then
+            killall -9 Xorg 2>/dev/null || true
+            wait_for_xorg_exit || true
+        fi
+    fi
+
+    if ! pidof Xorg >/dev/null 2>&1; then
+        rm -f /tmp/.X0-lock /tmp/.X11-unix/X0
+    fi
+
+    # Launch VectorGuard Daemon (pinned to CPU Core 3 when >= 4 cores exist)
     if [ -x "$DAEMON_BIN" ]; then
-        echo "Launching VectorGuard Daemon on CPU Core 3 (isolcpus)..."
-        taskset -c 3 $DAEMON_BIN --daemon --socket /tmp/vectorguard.sock > /var/log/vectorguard.log 2>&1 &
-        echo $! > $PIDFILE
+        rm -f /tmp/vectorguard.sock
+        CORES=$(nproc --all 2>/dev/null || grep -c '^processor' /proc/cpuinfo 2>/dev/null || echo 1)
+        if [ "$CORES" -ge 4 ] && command -v taskset >/dev/null 2>&1; then
+            echo "Launching VectorGuard Daemon on CPU Core 3 (isolcpus)..."
+            taskset -c 3 "$DAEMON_BIN" --daemon --socket /tmp/vectorguard.sock > /var/log/vectorguard.log 2>&1 &
+        else
+            echo "Launching VectorGuard Daemon..."
+            "$DAEMON_BIN" --daemon --socket /tmp/vectorguard.sock > /var/log/vectorguard.log 2>&1 &
+        fi
+        echo $! > "$PIDFILE"
+
+        if ! wait_for_vg_socket; then
+            echo "Warning: /tmp/vectorguard.sock not ready after 5s; continuing UI startup."
+        fi
     else
         echo "VectorGuard binary not found at $DAEMON_BIN"
     fi
 
-    # Wait briefly for socket readiness
-    sleep 1
-
-    # Launch X11 Server and NC Phone UI
+    # Launch X11 Server, Matchbox WM, and NC Phone UI
+    export HOME=/root
     if [ -x "$UI_BIN" ]; then
         echo "Launching NC Phone UI (X11)..."
-        if command -v xinit >/dev/null 2>&1; then
-            xinit /usr/bin/matchbox-session -- :0 -nocursor > /var/log/ncos_ui.log 2>&1 &
+        if command -v xinit >/dev/null 2>&1 && [ -x "$XINITRC" ]; then
+            xinit "$XINITRC" -- :0 vt01 -s 0 > /var/log/ncos_ui.log 2>&1 &
+            echo $! > "$XINIT_PIDFILE"
         elif [ -n "$DISPLAY" ]; then
-            python3 $UI_BIN > /var/log/ncos_ui.log 2>&1 &
+            "$UI_BIN" --fullscreen > /var/log/ncos_ui.log 2>&1 &
         fi
+    else
+        echo "NC Phone UI binary not found at $UI_BIN"
     fi
 }
 
 stop() {
     echo "Stopping NC OS Services..."
+
+    pkill -f "/usr/share/nc-phone-ui/main.py" 2>/dev/null || true
+    pkill -f "/usr/bin/nc-phone-ui" 2>/dev/null || true
+    killall matchbox-window-manager 2>/dev/null || true
+
+    if [ -f "$XINIT_PIDFILE" ]; then
+        kill "$(cat "$XINIT_PIDFILE")" 2>/dev/null || true
+        rm -f "$XINIT_PIDFILE"
+    fi
+    killall xinit 2>/dev/null || true
+    killall Xorg 2>/dev/null || true
+    wait_for_xorg_exit || true
+    if ! pidof Xorg >/dev/null 2>&1; then
+        rm -f /tmp/.X0-lock /tmp/.X11-unix/X0
+    fi
+
     if [ -f "$PIDFILE" ]; then
-        kill $(cat "$PIDFILE") 2>/dev/null
+        kill "$(cat "$PIDFILE")" 2>/dev/null || true
         rm -f "$PIDFILE"
     fi
-    killall nc-vectorguard 2>/dev/null
-    killall python3 2>/dev/null
+    killall nc-vectorguard 2>/dev/null || true
     rm -f /tmp/vectorguard.sock
 }
 

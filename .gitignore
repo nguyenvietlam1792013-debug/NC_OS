@@ -1,4 +1,5 @@
 # Buildroot build output and downloads
+buildroot/
 buildroot/output/
 buildroot/dl/
 output/

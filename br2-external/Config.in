@@ -1,6 +1,7 @@
 menu "NC OS Core Packages"
 
 source "$BR2_EXTERNAL_NCOS_PATH/package/vectorguard-daemon/Config.in"
+source "$BR2_EXTERNAL_NCOS_PATH/package/python3-tk/Config.in"
 source "$BR2_EXTERNAL_NCOS_PATH/package/nc-phone-ui/Config.in"
 
 endmenu
